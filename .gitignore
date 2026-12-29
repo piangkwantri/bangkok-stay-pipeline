@@ -1,0 +1,12 @@
+# Data is rebuilt by the pipeline, never committed
+data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors and OS
+.vscode/
+.DS_Store

@@ -2,7 +2,7 @@
 
 An automated data pipeline that collects every published snapshot of Bangkok short-stay listings, keeps the history of how prices and supply change over time, and turns it into a host health score and dashboard.
 
-> 🚧 Work in progress. Step 1 (ingestion) and step 2 (dbt models and tests) are done; automation and dashboard come next.
+> 🚧 Work in progress. Ingestion, dbt models, tests and the dashboard are done; monthly automation comes next.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ data/raw/<date>/          downloaded files (deleted after conversion)
 data/landing/<table>/snapshot_date=<date>/part-0.parquet
         │  load.py       DuckDB views over all snapshots + ingestion log
         ▼
-warehouse.duckdb  ──►  dbt: staging → intermediate → marts  ──►  dashboard (coming next)
+warehouse.duckdb  ──►  dbt: staging → intermediate → marts  ──►  export.py  ──►  Streamlit dashboard
 ```
 
 ## Design choices
@@ -55,6 +55,10 @@ In a normal quarter, 1,000–2,700 listings leave the market. In March, 15,721 d
 
 **Impact:** comparisons that involve March 2026 (listing counts, new and removed listings, price trends) should exclude it or be read with care. The pipeline keeps the data but flags it, so the decision stays visible instead of hidden.
 
+## Dashboard
+
+`dashboard/app.py` is a Streamlit app with four views: listings over time (with the incomplete March snapshot marked), a district map of price, supply and ratings, the Host Health Score table with district and tier filters, and the data quality checks. It reads small Parquet exports in `dashboard/data/`, so it can run on Streamlit Community Cloud without the warehouse. Host names are left out on purpose; hosts appear by Inside Airbnb ID only.
+
 ## Run it
 
 ```bash
@@ -64,6 +68,9 @@ pip install -r requirements.txt
 python src/pipeline.py        # 1. ingest new snapshots
 cd transform
 dbt build                     # 2. build all models and run all tests
+cd ..
+python src/export.py          # 3. export dashboard data
+streamlit run dashboard/app.py  # 4. open the dashboard
 ```
 
 ## Data source

@@ -1,5 +1,5 @@
 # Data is rebuilt by the pipeline, never committed
-data/
+/data/
 
 # Python
 __pycache__/

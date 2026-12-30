@@ -3,6 +3,8 @@
 An automated data pipeline that collects every published snapshot of Bangkok short-stay listings, keeps the history of how prices and supply change over time, and turns it into a host health score and dashboard.
 
 > 🚧 Work in progress. Ingestion, dbt models, tests and the dashboard are done; monthly automation comes next.
+>
+**Live dashboard:** https://bangkok-stay.streamlit.app
 
 ## Architecture
 

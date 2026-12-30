@@ -10,7 +10,7 @@ import sys
 
 from discover import discover_snapshots
 from extract import extract_snapshot, is_extracted
-from load import connect, ensure_log, log_snapshot, refresh_raw_views
+from load import connect, ensure_log, log_snapshot, refresh_raw_views, save_log
 
 
 def main() -> int:
@@ -31,6 +31,7 @@ def main() -> int:
         print(f"\nSnapshot {snapshot}")
         counts = extract_snapshot(snapshot, keep_raw=args.keep_raw)
         log_snapshot(con, snapshot, counts)
+    save_log(con)
 
     refresh_raw_views(con)
 

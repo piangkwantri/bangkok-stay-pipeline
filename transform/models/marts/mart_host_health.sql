@@ -13,7 +13,6 @@ with latest as (
 hosts as (
     select
         host_id,
-        any_value(host_name)                                         as host_name,
         count(*)                                                     as listings,
         bool_or(is_superhost)                                        as is_superhost,
         avg(review_score)                                            as avg_review_score,

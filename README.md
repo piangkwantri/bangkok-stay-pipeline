@@ -2,9 +2,9 @@
 
 An automated data pipeline that collects every published snapshot of Bangkok short-stay listings, keeps the history of how prices and supply change over time, and turns it into a host health score and dashboard.
 
-> 🚧 Work in progress. Ingestion, dbt models, tests and the dashboard are done; monthly automation comes next.
-
 **Live dashboard:** https://bangkok-stay.streamlit.app
+
+Runs by itself on the 5th of every month on GitHub Actions: new snapshots are ingested, every model is rebuilt and tested, and the dashboard updates.
 
 ## Architecture
 
@@ -21,12 +21,24 @@ data/landing/<table>/snapshot_date=<date>/part-0.parquet
 warehouse.duckdb  ──►  dbt: staging → intermediate → marts  ──►  export.py  ──►  Streamlit dashboard
 ```
 
+## Automation
+
+`.github/workflows/pipeline.yml` runs the whole pipeline once a month (and on demand from the Actions tab) on a fresh GitHub machine:
+
+1. **Restore** the landing zone from the `pipeline-state` Release.
+2. **Ingest** any new snapshot, **build** all dbt models and **run** every test. A failing test stops the run, so bad data never reaches the dashboard.
+3. **Export** the dashboard data and **save** the landing zone back to the Release.
+4. **Commit** the new dashboard files; Streamlit Community Cloud redeploys on its own.
+
+Why a Release: Inside Airbnb keeps only about 12 months of snapshots online, so the pipeline must keep its own copy of every snapshot it has loaded. Storage (the Release asset) is kept apart from compute (the throwaway runner), and the `ingestion_log` is saved with the data, so the audit trail survives each rebuild.
+
 ## Design choices
 
 - **Incremental:** a snapshot that is already in the landing zone is never downloaded again.
 - **Idempotent:** running the pipeline twice gives the same result; files are written to a temporary name and renamed only when complete.
 - **Schema-tolerant:** raw columns are stored as text and combined by name, so a new or renamed column in a later snapshot does not break loading. Types are set later in dbt.
 - **Auditable:** `ingestion_log` records the row count of every table in every snapshot.
+- **Privacy by design:** host names, reviewer names and review text are dropped when files are converted, because no model needs them. They are never stored, published or shown; hosts appear by Inside Airbnb ID only.
 
 ## Data models (dbt)
 
@@ -59,7 +71,7 @@ In a normal quarter, 1,000–2,700 listings leave the market. In March, 15,721 d
 
 ## Dashboard
 
-`dashboard/app.py` is a Streamlit app with four views: listings over time (with the incomplete March snapshot marked), a district map of price, supply and ratings, the Host Health Score table with district and tier filters, and the data quality checks. It reads small Parquet exports in `dashboard/data/`, so it can run on Streamlit Community Cloud without the warehouse. Host names are left out on purpose; hosts appear by Inside Airbnb ID only.
+`dashboard/app.py` is a Streamlit app with four views: listings over time (with the incomplete March snapshot marked), a district map of price, supply and ratings, the Host Health Score table with district and tier filters, and the data quality checks. It reads small Parquet exports in `dashboard/data/`, so it can run on Streamlit Community Cloud without the warehouse.
 
 ## Run it
 
@@ -73,6 +85,7 @@ dbt build                     # 2. build all models and run all tests
 cd ..
 python src/export.py          # 3. export dashboard data
 streamlit run dashboard/app.py  # 4. open the dashboard
+python src/state.py pack      # optional: archive data/landing for the automated runs
 ```
 
 ## Data source

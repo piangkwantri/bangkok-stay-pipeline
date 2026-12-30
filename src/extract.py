@@ -12,7 +12,7 @@ from pathlib import Path
 import duckdb
 import requests
 
-from config import BASE_URL, CITY_PATH, FILES, GEOJSON, LANDING_DIR, RAW_DIR
+from config import BASE_URL, CITY_PATH, DROP_COLUMNS, FILES, GEOJSON, LANDING_DIR, RAW_DIR
 
 HEADERS = {"User-Agent": "bangkok-stay-pipeline (student portfolio project)"}
 
@@ -46,24 +46,32 @@ def is_extracted(snapshot: str) -> bool:
     return all(landing_file(t, snapshot).exists() for t in FILES)
 
 
-def csv_to_parquet(src: Path, dest: Path) -> int:
-    """Convert one CSV (plain or .gz) to Parquet. Every column is kept as text here;
-    types are fixed later in dbt, so a format change in the source can't break loading."""
+def write_parquet(source_sql: str, dest: Path, table: str) -> int:
+    """Write a query result to Parquet, leaving out the private columns in DROP_COLUMNS.
+    Writes to a temporary name first, so dest is either complete or untouched."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".parquet.part")
     con = duckdb.connect()
+    columns = [row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {source_sql}").fetchall()]
+    keep = [c for c in columns if c not in DROP_COLUMNS.get(table, [])]
+    select = ", ".join('"' + c.replace('"', '""') + '"' for c in keep)
     con.execute(
-        f"""
-        COPY (
-            SELECT * FROM read_csv('{src.as_posix()}', all_varchar = true, header = true,
-                                   quote = '"', escape = '"', max_line_size = 10000000)
-        ) TO '{tmp.as_posix()}' (FORMAT parquet, COMPRESSION zstd)
-        """
+        f"COPY (SELECT {select} FROM {source_sql}) TO '{tmp.as_posix()}' (FORMAT parquet, COMPRESSION zstd)"
     )
     rows = con.execute(f"SELECT count(*) FROM read_parquet('{tmp.as_posix()}')").fetchone()[0]
     con.close()
-    tmp.rename(dest)
+    tmp.replace(dest)
     return rows
+
+
+def csv_to_parquet(src: Path, dest: Path, table: str) -> int:
+    """Convert one CSV (plain or .gz) to Parquet. Every column is kept as text here;
+    types are fixed later in dbt, so a format change in the source can't break loading."""
+    source = (
+        f"read_csv('{src.as_posix()}', all_varchar = true, header = true, "
+        f"quote = '\"', escape = '\"', max_line_size = 10000000)"
+    )
+    return write_parquet(source, dest, table)
 
 
 def extract_snapshot(snapshot: str, keep_raw: bool = False) -> dict[str, int]:
@@ -78,7 +86,7 @@ def extract_snapshot(snapshot: str, keep_raw: bool = False) -> dict[str, int]:
         raw = raw_dir / Path(path).name
         print(f"  downloading {table} ...")
         download(f"{base}/{path}", raw)
-        counts[table] = csv_to_parquet(raw, dest)
+        counts[table] = csv_to_parquet(raw, dest, table)
         print(f"  {table}: {counts[table]:,} rows -> {dest.relative_to(LANDING_DIR.parent.parent)}")
 
     # The district boundaries are only needed once, for the map in the dashboard

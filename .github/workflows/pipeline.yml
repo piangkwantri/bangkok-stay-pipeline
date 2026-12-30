@@ -1,0 +1,77 @@
+# Runs the whole pipeline once a month on a fresh GitHub machine:
+# restore saved data -> ingest new snapshots -> dbt build (models + tests)
+# -> export dashboard data -> save data -> commit the new dashboard files.
+# Streamlit Community Cloud redeploys the dashboard when the commit lands.
+
+name: Monthly pipeline run
+
+on:
+  schedule:
+    - cron: "23 1 5 * *"   # 08:23 Bangkok time on the 5th of every month
+  workflow_dispatch:         # adds a "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write            # needed to push the dashboard data and update the Release
+
+concurrency:
+  group: pipeline            # never run two copies at once
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STATE_TAG: pipeline-state   # the Release that stores the landing data
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore landing data from the previous run
+        run: |
+          mkdir -p data
+          if gh release download "$STATE_TAG" --pattern state.tar.gz --dir data; then
+            python src/state.py unpack
+          else
+            echo "No saved data yet: every snapshot will be downloaded from Inside Airbnb."
+          fi
+
+      - name: Ingest new snapshots
+        run: python src/pipeline.py
+
+      - name: Build models and run data quality tests
+        working-directory: transform
+        run: dbt build
+
+      - name: Export dashboard data
+        run: python src/export.py
+
+      - name: Save landing data for the next run
+        run: |
+          python src/state.py pack
+          if ! gh release view "$STATE_TAG" > /dev/null 2>&1; then
+            gh release create "$STATE_TAG" --title "Pipeline data (automated)" --latest=false \
+              --notes "Landing-zone Parquet files kept between automated runs. Source: Inside Airbnb (insideairbnb.com), CC BY 4.0. Personal columns such as host and reviewer names are removed."
+          fi
+          gh release upload "$STATE_TAG" data/state.tar.gz --clobber
+
+      - name: Commit refreshed dashboard data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add dashboard/data
+          if git diff --cached --quiet; then
+            echo "Dashboard data unchanged."
+          else
+            git commit -m "Refresh dashboard data ($(date -u +%Y-%m-%d))"
+            git push
+          fi

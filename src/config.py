@@ -24,6 +24,13 @@ FILES = {
 }
 GEOJSON = "visualisations/neighbourhoods.geojson"
 
+# Columns about private people that no model uses. They are dropped when a file
+# is converted to Parquet, so names and free text are never stored or published.
+DROP_COLUMNS = {
+    "listings": ["host_name", "host_about", "host_url", "host_picture_url", "host_thumbnail_url"],
+    "reviews": ["reviewer_name", "comments"],
+}
+
 # Local folders (all ignored by git, see .gitignore)
 RAW_DIR = ROOT / "data" / "raw"          # files exactly as downloaded
 LANDING_DIR = ROOT / "data" / "landing"  # same data as Parquet, partitioned by snapshot

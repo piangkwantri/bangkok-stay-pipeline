@@ -5,12 +5,16 @@ every snapshot that has been extracted, with no copying. `union_by_name` lets
 snapshots with slightly different columns sit in one table.
 
 An ingestion_log table records what was loaded and when. It is the pipeline's
-own audit trail, and the first thing to check when numbers look wrong.
+own audit trail, and the first thing to check when numbers look wrong. A copy is
+kept next to the Parquet files, so the log survives when the warehouse is rebuilt
+from scratch (as it is on every GitHub Actions run).
 """
 
 import duckdb
 
 from config import DB_PATH, FILES, LANDING_DIR
+
+LOG_FILE = LANDING_DIR / "ingestion_log.parquet"
 
 
 def connect() -> duckdb.DuckDBPyConnection:
@@ -42,6 +46,17 @@ def ensure_log(con: duckdb.DuckDBPyConnection) -> None:
         )
         """
     )
+    # A fresh warehouse starts with an empty log: restore it from the saved copy
+    empty = con.execute("SELECT count(*) = 0 FROM ingestion_log").fetchone()[0]
+    if empty and LOG_FILE.exists():
+        con.execute(f"INSERT INTO ingestion_log SELECT * FROM read_parquet('{LOG_FILE.as_posix()}')")
+
+
+def save_log(con: duckdb.DuckDBPyConnection) -> None:
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LOG_FILE.with_suffix(".parquet.part")
+    con.execute(f"COPY (SELECT * FROM ingestion_log ORDER BY 1, 2) TO '{tmp.as_posix()}' (FORMAT parquet)")
+    tmp.replace(LOG_FILE)
 
 
 def log_snapshot(con: duckdb.DuckDBPyConnection, snapshot: str, counts: dict[str, int]) -> None:

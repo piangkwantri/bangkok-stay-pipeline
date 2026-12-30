@@ -36,6 +36,15 @@ def load():
     return summary, districts, hosts, geo
 
 
+def last_checked() -> str:
+    """Date of the latest pipeline run, written by src/export.py."""
+    try:
+        run = json.loads((DATA / "pipeline_run.json").read_text())
+        return f" Checked for new data on {pd.Timestamp(run['checked_at']):%d %b %Y}."
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 summary, districts, hosts, geo = load()
 latest = summary["snapshot_date"].max()
 cur = summary.loc[summary["snapshot_date"] == latest].iloc[0]
@@ -44,7 +53,7 @@ cur = summary.loc[summary["snapshot_date"] == latest].iloc[0]
 st.title("Bangkok Short-Stay Market")
 st.caption(
     f"Quarterly snapshots of short-stay listings in Bangkok's 50 districts, "
-    f"latest {latest:%d %b %Y}. Built by an automated pipeline "
+    f"latest {latest:%d %b %Y}.{last_checked()} Built by a pipeline that runs monthly on GitHub Actions "
     "(Python → Parquet → DuckDB → dbt). "
     "Data: [Inside Airbnb](https://insideairbnb.com/get-the-data/), CC BY 4.0. "
     "[Source code](https://github.com/piangkwantri/bangkok-stay-pipeline)"

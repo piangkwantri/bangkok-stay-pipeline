@@ -14,7 +14,6 @@ select
 
     -- host
     host_id,
-    host_name,
     try_cast(host_since as date)                             as host_since,
     host_is_superhost = 't'                                  as is_superhost,
     try_cast(replace(host_response_rate, '%', '') as double) / 100   as host_response_rate,

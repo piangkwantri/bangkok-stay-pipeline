@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: mart_snapshot_summary
+    description: "Market size and movement per snapshot; first place to look when numbers seem wrong."
+    columns:
+      - name: snapshot_date
+        data_tests: [unique, not_null]
+  - name: mart_district_snapshot
+    description: "Supply, price and quality per district per snapshot."
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["district", "snapshot_date"]
+  - name: mart_host_health
+    description: "Host Health Score (0-100) and tier for every host in the latest snapshot."
+    columns:
+      - name: host_id
+        data_tests: [unique, not_null]
+      - name: health_score
+        data_tests: [not_null]
+      - name: health_tier
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["New", "Healthy", "Watch", "Needs attention"]

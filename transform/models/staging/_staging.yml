@@ -1,0 +1,38 @@
+version: 2
+
+models:
+  - name: stg_listings
+    description: "Typed listings, one row per listing per snapshot."
+    columns:
+      - name: listing_snapshot_key
+        description: "listing_id + snapshot_date"
+        data_tests: [unique, not_null]
+      - name: listing_id
+        data_tests: [not_null]
+      - name: snapshot_date
+        data_tests: [not_null]
+      - name: room_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Entire home/apt", "Private room", "Shared room", "Hotel room"]
+      - name: district
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_neighbourhoods')
+                field: district
+      - name: review_score
+        description: "Overall rating, 0 to 5"
+
+  - name: stg_reviews
+    description: "Each review once, deduplicated across snapshots."
+    columns:
+      - name: review_id
+        data_tests: [unique, not_null]
+
+  - name: stg_neighbourhoods
+    columns:
+      - name: district
+        data_tests: [unique, not_null]

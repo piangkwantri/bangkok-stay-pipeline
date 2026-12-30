@@ -1,0 +1,8 @@
+# Connection settings. dbt finds this file because you run dbt from this folder.
+bangkok_stay:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../data/warehouse.duckdb
+      threads: 4

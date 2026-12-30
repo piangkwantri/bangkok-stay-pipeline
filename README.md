@@ -2,7 +2,7 @@
 
 An automated data pipeline that collects every published snapshot of Bangkok short-stay listings, keeps the history of how prices and supply change over time, and turns it into a host health score and dashboard.
 
-> 🚧 Work in progress. Step 1 (ingestion) is done.
+> 🚧 Work in progress. Step 1 (ingestion) and step 2 (dbt models and tests) are done; automation and dashboard come next.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ data/raw/<date>/          downloaded files (deleted after conversion)
 data/landing/<table>/snapshot_date=<date>/part-0.parquet
         │  load.py       DuckDB views over all snapshots + ingestion log
         ▼
-warehouse.duckdb  ──►  dbt (coming next)  ──►  dashboard (coming next)
+warehouse.duckdb  ──►  dbt: staging → intermediate → marts  ──►  dashboard (coming next)
 ```
 
 ## Design choices
@@ -26,13 +26,44 @@ warehouse.duckdb  ──►  dbt (coming next)  ──►  dashboard (coming nex
 - **Schema-tolerant:** raw columns are stored as text and combined by name, so a new or renamed column in a later snapshot does not break loading. Types are set later in dbt.
 - **Auditable:** `ingestion_log` records the row count of every table in every snapshot.
 
+## Data models (dbt)
+
+| Layer | Model | What it holds |
+|---|---|---|
+| staging | `stg_listings` | Typed listings, one row per listing per snapshot (price text like `$1,350.00` becomes a number) |
+| staging | `stg_reviews` | Each review once; every snapshot republishes old reviews, so they are deduplicated |
+| intermediate | `int_listing_presence` | For every listing and snapshot: new, active, removed, returned or absent |
+| intermediate | `int_listing_history` | Slowly Changing Dimension (Type 2): a new row only when price, room type or host changes |
+| marts | `mart_snapshot_summary` | Market size and movement per snapshot |
+| marts | `mart_district_snapshot` | Supply, price and quality per district per snapshot |
+| marts | `mart_host_health` | Host Health Score 0–100 (40% rating, 30% response rate, 30% recent activity) and tier |
+
+**Tests (20+):** unique and non-null keys, accepted room types, every district must exist in the official district list, prices must be positive, and a volume alarm that warns when a snapshot's listing count moves more than 30% from the previous one.
+
+## Finding: an incomplete source snapshot
+
+The volume alarm flagged the 30 March 2026 snapshot: it holds 16,444 listings, against about 30,000 in the snapshots before and after it.
+
+| Snapshot | Listings | New | Removed | Returned |
+|---|---:|---:|---:|---:|
+| 2025-12-28 | 29,888 | 29,888 | 0 | 0 |
+| 2026-03-30 | 16,444 | 2,277 | 15,721 | 0 |
+| 2026-06-29 | 31,069 | 4,954 | 1,046 | 10,717 |
+| 2026-09-22 | 30,922 | 2,400 | 2,705 | 158 |
+
+In a normal quarter, 1,000–2,700 listings leave the market. In March, 15,721 disappeared, and 10,717 of them (68%) came back unchanged in the very next snapshot. Real hosts do not close and reopen on that scale, so the March snapshot is most likely an incomplete scrape rather than a real drop in supply.
+
+**Impact:** comparisons that involve March 2026 (listing counts, new and removed listings, price trends) should exclude it or be read with care. The pipeline keeps the data but flags it, so the decision stays visible instead of hidden.
+
 ## Run it
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python src/pipeline.py
+python src/pipeline.py        # 1. ingest new snapshots
+cd transform
+dbt build                     # 2. build all models and run all tests
 ```
 
 ## Data source
